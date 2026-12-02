@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Auto Mission, Auto Confirm & Limit - Minuc.vn
 // @namespace    http://tampermonkey.net/
-// @version      1.2
-// @description  Hiển thị lượt còn lại, phím tắt Alt+1..8, tự động bấm Thực Hiện, Xác Nhận và OK khi Thành công trên minuc.vn
+// @version      1.3
+// @description  Hiển thị lượt còn lại, phím tắt Alt+1..8, Alt+W đổi phép toán, tự động bấm Thực Hiện, Xác Nhận và OK khi Thành công trên minuc.vn
 // @author       You
 // @match        https://minuc.vn/*
 // @match        https://*.minuc.vn/*
@@ -177,7 +177,7 @@
     setInterval(updateLimitWidget, 1000);
 
     // ==========================================
-    // 3. PHÍM TẮT MỞ NHIỆM VỤ (ALT + 1..8)
+    // 3. PHÍM TẮT MỞ NHIỆM VỤ (ALT + 1..8) & ĐỔI PHÉP TOÁN (ALT + W)
     // ==========================================
     function triggerMission(taskName) {
         const card = findMissionCard(taskName);
@@ -192,6 +192,17 @@
     window.addEventListener('keydown', function (e) {
         if (!e.altKey) return;
 
+        // Phím tắt Alt + W: Bấm nút "Đổi Phép Toán" (#reloadBtn)
+        if (e.code === 'KeyW' || e.key.toLowerCase() === 'w' || e.key.toLowerCase() === 'ư') {
+            const reloadBtn = document.getElementById('reloadBtn');
+            if (reloadBtn && !reloadBtn.disabled && reloadBtn.offsetParent !== null) {
+                e.preventDefault();
+                reloadBtn.click();
+            }
+            return;
+        }
+
+        // Phím tắt Alt + 1..8: Mở nhiệm vụ
         let pressedNum = null;
         if (e.code && e.code.startsWith('Digit')) {
             pressedNum = e.code.replace('Digit', '');
