@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         Auto Click Complete - Cryptolinkforearn
 // @namespace    http://tampermonkey.net/
-// @version      2.7
-// @description  Cuộn khung IconCaptcha sát mép trên màn hình, click nút Xác Minh, Continue (kể cả trong iFrame) và Confirm & Claim
+// @version      3.0
+// @description  Cuộn khung IconCaptcha sát mép trên, xuyên Shadow DOM click Xác minh, Continue và Confirm & Claim
 // @match        https://pub.cryptolinkforearn.com/*
 // @grant        none
-// @run-at       document-start
+// @run-at       document-idle
 // ==/UserScript==
 
 (function () {
@@ -16,111 +16,137 @@
     let confirmClaimClicked = false;
     let captchaScrolled = false;
 
-    // Hàm giả lập click mạnh mẽ hơn
+    // Hàm duyệt toàn bộ DOM kể cả Shadow DOM và iframe cùng domain
+    function getAllInteractiveButtons(root = document) {
+        const results = [];
+
+        function traverse(node) {
+            if (!node) return;
+
+            if (node.nodeType === Node.ELEMENT_NODE) {
+                const tag = node.tagName.toLowerCase();
+                if (tag === 'button' || tag === 'sakuga-button' || node.getAttribute('role') === 'button') {
+                    results.push(node);
+                }
+                if (node.shadowRoot) {
+                    traverse(node.shadowRoot);
+                }
+                if (tag === 'iframe') {
+                    try {
+                        if (node.contentDocument) traverse(node.contentDocument);
+                    } catch (e) {}
+                }
+            }
+
+            const children = node.children || node.childNodes;
+            for (let i = 0; i < children.length; i++) {
+                traverse(children[i]);
+            }
+        }
+
+        traverse(root);
+        return results;
+    }
+
+    // Kiểm tra nút có đang bị khóa (disabled) hoặc ẩn không
+    function isButtonReady(el) {
+        if (!el) return false;
+        if (el.disabled || el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') {
+            return false;
+        }
+        // Nếu là <sakuga-button>, kiểm tra thêm <button> bên trong shadowRoot
+        if (el.shadowRoot) {
+            const innerBtn = el.shadowRoot.querySelector('button');
+            if (innerBtn && (innerBtn.disabled || innerBtn.hasAttribute('disabled'))) {
+                return false;
+            }
+        }
+        const style = getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+            return false;
+        }
+        return el.offsetParent !== null || style.position === 'fixed';
+    }
+
+    // Click đồng thời cả nút bên trong Shadow DOM lẫn thẻ vỏ ngoài
     function triggerClick(el) {
         if (!el) return;
-        ['mousedown', 'mouseup', 'click'].forEach(eventType => {
-            el.dispatchEvent(new MouseEvent(eventType, {
+        const target = (el.shadowRoot && el.shadowRoot.querySelector('button')) || el;
+
+        ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(type => {
+            target.dispatchEvent(new MouseEvent(type, {
                 view: window,
                 bubbles: true,
-                cancelable: true
+                cancelable: true,
+                composed: true
             }));
         });
+
+        if (typeof target.click === 'function') {
+            target.click();
+        }
     }
 
     // 0. TỰ ĐỘNG CUỘN KHUNG ICONCAPTCHA LÊN SÁT ĐỈNH MÀN HÌNH
     function autoScrollCaptcha() {
+        const captchaBox = document.querySelector('section[class*="IconCaptcha_dialog"], [class*="IconCaptcha_dialog"]');
+        if (!captchaBox) {
+            captchaScrolled = false;
+            return;
+        }
         if (captchaScrolled) return;
 
-        const captchaBox = document.querySelector('section[class*="IconCaptcha_dialog"]');
-        if (captchaBox) {
-            const style = getComputedStyle(captchaBox);
-            if (style.display !== 'none' && style.visibility !== 'hidden') {
-                console.log('[AutoClick] Cuộn khung IconCaptcha lên sát mép trên');
-                captchaScrolled = true;
-
-                // Tính vị trí của khung captcha và cuộn sao cho mép trên của nó cách đỉnh trình duyệt 10px
-                const rect = captchaBox.getBoundingClientRect();
-                const targetY = window.scrollY + rect.top - 10;
-                window.scrollTo({
-                    top: Math.max(0, targetY),
-                    behavior: 'smooth'
-                });
-            }
+        const style = getComputedStyle(captchaBox);
+        if (style.display !== 'none' && style.visibility !== 'hidden') {
+            captchaScrolled = true;
+            const rect = captchaBox.getBoundingClientRect();
+            const targetY = window.scrollY + rect.top - 10;
+            window.scrollTo({
+                top: Math.max(0, targetY),
+                behavior: 'smooth'
+            });
         }
     }
 
-    // 1. TÌM NÚT XÁC MINH
-    function autoClickVerify() {
-        if (verifyClicked) return;
-        const buttons = document.querySelectorAll('button');
-        for (const button of buttons) {
-            const text = (button.innerText || button.textContent || '').trim().toLowerCase();
-            if ((text.includes('xác minh để tiếp tục') || text.includes('verify to continue')) && !button.disabled) {
-                console.log('[AutoClick] Click nút Xác minh');
+    // Quét và xử lý các nút
+    function scanAndClick() {
+        autoScrollCaptcha();
+
+        const buttons = getAllInteractiveButtons(document);
+
+        for (const btn of buttons) {
+            const text = (btn.innerText || btn.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            if (!text || !isButtonReady(btn)) continue;
+
+            // 1. Nút "Xác minh để tiếp tục" / "Verify to continue"
+            if (!verifyClicked && (text.includes('xác minh để tiếp tục') || text.includes('verify to continue'))) {
                 verifyClicked = true;
-                triggerClick(button);
-                setTimeout(() => { verifyClicked = false; }, 3000);
+                triggerClick(btn);
+                setTimeout(() => { verifyClicked = false; }, 2500);
+                break;
+            }
+
+            // 2. Nút "Continue" trong IconCaptcha
+            if (!continueClicked && (text === 'continue' || text.startsWith('continue'))) {
+                // Đảm bảo nút thuộc khu vực IconCaptcha hoặc có icon mũi tên đi tiếp
+                const inCaptchaFooter = btn.closest('[class*="IconCaptcha_footer"]') || btn.querySelector('.fa-arrow-right');
+                if (inCaptchaFooter) {
+                    continueClicked = true;
+                    triggerClick(btn);
+                    setTimeout(() => { continueClicked = false; }, 2500);
+                    break;
+                }
+            }
+
+            // 3. Nút "Confirm & Claim Reward"
+            if (!confirmClaimClicked && text.includes('confirm & claim reward')) {
+                confirmClaimClicked = true;
+                triggerClick(btn);
+                setTimeout(() => { confirmClaimClicked = false; }, 2500);
                 break;
             }
         }
     }
 
-    // 2. TÌM NÚT CONTINUE (QUÉT CẢ IFRAME)
-    function autoClickContinue() {
-        if (continueClicked) return;
-
-        const docs = [document];
-        document.querySelectorAll('iframe').forEach(iframe => {
-            try {
-                if (iframe.contentDocument) docs.push(iframe.contentDocument);
-            } catch (e) {
-                // Bỏ qua iframe khác domain (CORS)
-            }
-        });
-
-        for (const doc of docs) {
-            const btn = doc.querySelector('button[class*="IconCaptcha_continue"]') ||
-                        Array.from(doc.querySelectorAll('button')).find(b => b.textContent.trim().toLowerCase() === 'continue');
-
-            if (btn && !btn.disabled) {
-                const style = getComputedStyle(btn);
-                if (style.display !== 'none' && style.visibility !== 'hidden') {
-                    console.log('[AutoClick] Click nút Continue IconCaptcha');
-                    continueClicked = true;
-                    triggerClick(btn);
-                    setTimeout(() => { continueClicked = false; }, 3000);
-                    break;
-                }
-            }
-        }
-    }
-
-    // 3. TÌM NÚT CONFIRM & CLAIM REWARD
-    function autoClickConfirmClaim() {
-        if (confirmClaimClicked) return;
-
-        const buttons = document.querySelectorAll('button');
-        for (const button of buttons) {
-            const text = (button.innerText || button.textContent || '').trim().toLowerCase();
-            if (text.includes('confirm & claim reward') && !button.disabled) {
-                const style = getComputedStyle(button);
-                if (style.display !== 'none' && style.visibility !== 'hidden') {
-                    console.log('[AutoClick] Click nút Confirm & Claim Reward');
-                    confirmClaimClicked = true;
-                    triggerClick(button);
-                    setTimeout(() => { confirmClaimClicked = false; }, 3000);
-                    break;
-                }
-            }
-        }
-    }
-
-    // Tự động quét liên tục
-    setInterval(() => {
-        autoScrollCaptcha();
-        autoClickVerify();
-        autoClickContinue();
-        autoClickConfirmClaim();
-    }, 500);
+    setInterval(scanAndClick, 400);
 })();
