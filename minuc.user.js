@@ -1,17 +1,78 @@
 // ==UserScript==
 // @name         Auto Mission, Auto Confirm & Limit - Minuc.vn
 // @namespace    http://tampermonkey.net/
-// @version      1.3
-// @description  Hiển thị lượt còn lại, phím tắt Alt+1..8, Alt+W đổi phép toán, tự động bấm Thực Hiện, Xác Nhận và OK khi Thành công trên minuc.vn
+// @version      1.4
+// @description  Hiển thị lượt còn lại, phím tắt Alt+1..8, Alt+W đổi phép toán, tự động bấm Thực Hiện, Xác Nhận, OK và đóng các tab minuc cũ
 // @author       You
 // @match        https://minuc.vn/*
 // @match        https://*.minuc.vn/*
-// @grant        none
+// @grant        window.close
+// @grant        GM_setValue
+// @grant        GM_addValueChangeListener
 // @run-at       document-end
 // ==/UserScript==
 
 (function () {
     'use strict';
+
+    // Tạo ID định danh duy nhất cho mỗi tab đang mở
+    const CURRENT_TAB_ID = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const CHANNEL_NAME = 'minuc_tab_sync_channel';
+    const STORAGE_KEY = 'minuc_close_other_tabs_signal';
+
+    // ==========================================
+    // 0. ĐỒNG BỘ ĐÓNG CÁC TAB MINUC KHÁC KHI BẤM OK
+    // ==========================================
+    function handleCloseSignal(payload) {
+        if (!payload || !payload.keepTabId) return;
+        if (payload.keepTabId !== CURRENT_TAB_ID) {
+            window.close();
+        }
+    }
+
+    // Kênh 1: BroadcastChannel (cùng domain chính)
+    let tabChannel = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+        tabChannel = new BroadcastChannel(CHANNEL_NAME);
+        tabChannel.onmessage = (event) => {
+            handleCloseSignal(event.data);
+        };
+    }
+
+    // Kênh 2: localStorage event (dự phòng cùng origin)
+    window.addEventListener('storage', (event) => {
+        if (event.key === STORAGE_KEY && event.newValue) {
+            try {
+                handleCloseSignal(JSON.parse(event.newValue));
+            } catch (e) {}
+        }
+    });
+
+    // Kênh 3: Tampermonkey Storage (hoạt động xuyên cả subdomain *.minuc.vn)
+    if (typeof GM_addValueChangeListener === 'function') {
+        GM_addValueChangeListener(STORAGE_KEY, (name, oldVal, newVal, remote) => {
+            if (remote && newVal) {
+                handleCloseSignal(newVal);
+            }
+        });
+    }
+
+    function closeAllOtherMinucTabs() {
+        const payload = {
+            keepTabId: CURRENT_TAB_ID,
+            timestamp: Date.now()
+        };
+
+        if (tabChannel) {
+            tabChannel.postMessage(payload);
+        }
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        } catch (e) {}
+        if (typeof GM_setValue === 'function') {
+            GM_setValue(STORAGE_KEY, payload);
+        }
+    }
 
     // Danh sách phím tắt theo thứ tự Alt + 1 -> Alt + 8
     const TASKS = [
@@ -82,6 +143,8 @@
                 clickedSuccessOk = true;
                 setTimeout(() => {
                     okBtn.click();
+                    // Đóng toàn bộ các tab minuc khác sau khi bấm OK
+                    closeAllOtherMinucTabs();
                     setTimeout(() => { clickedSuccessOk = false; }, 2000);
                 }, 150);
             }
