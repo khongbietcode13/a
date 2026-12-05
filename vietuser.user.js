@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Auto Nhiệm Vụ VietUser (Stealth Active)
 // @namespace    http://tampermonkey.net/
-// @version      1.3
-// @description  Tự động nhận nhiệm vụ, cuộn tới nút sao chép, ẩn danh trạng thái luôn active, đếm giây cam, click bài viết ngẫu nhiên, copy mã và tự điền xác minh trên VietUser.
+// @version      1.4
+// @description  Tự động nhận nhiệm vụ, cuộn tới ảnh hướng dẫn, ẩn danh trạng thái luôn active, đếm giây cam, click bài viết ngẫu nhiên, copy mã và tự điền xác minh trên VietUser.
 // @match        *://*/*
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -71,17 +71,24 @@
         // PHẦN 1: TRANG VIETUSER.COM
         if (IS_VIETUSER) {
             let hasClickedStart = false;
-            let hasScrolledToCopy = false;
+            let hasScrolledToImage = false;
             let hasSubmittedCode = false;
 
             GM_setValue('vietuser_extracted_code', '');
 
-            function scrollToCopyButton() {
-                if (hasScrolledToCopy) return;
-                const copyBtn = document.querySelector('button.guide-copy');
-                if (copyBtn && copyBtn.offsetParent !== null) {
-                    hasScrolledToCopy = true;
-                    copyBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            function scrollToGuideImage() {
+                if (hasScrolledToImage) return;
+                const guideImg = document.querySelector('img.guide-image, figure.guide-figure');
+                if (guideImg && guideImg.offsetParent !== null) {
+                    hasScrolledToImage = true;
+                    guideImg.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+                    // Căn lại vị trí nếu ảnh chưa tải xong kích thước tại thời điểm cuộn
+                    if (guideImg.tagName === 'IMG' && !guideImg.complete) {
+                        guideImg.addEventListener('load', () => {
+                            guideImg.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }, { once: true });
+                    }
                 }
             }
 
@@ -117,14 +124,14 @@
                         hasClickedStart = true;
                         setTimeout(() => {
                             startBtn.click();
-                            setTimeout(scrollToCopyButton, 500);
+                            setTimeout(scrollToGuideImage, 500);
                         }, 600);
                     }
                 }
 
                 // Dự phòng trường hợp trang tải lại hoặc phần hướng dẫn hiện ra trễ sau khi bấm Bắt đầu
-                if (hasClickedStart && !hasScrolledToCopy) {
-                    scrollToCopyButton();
+                if (hasClickedStart && !hasScrolledToImage) {
+                    scrollToGuideImage();
                 }
 
                 const savedCode = GM_getValue('vietuser_extracted_code', '');
