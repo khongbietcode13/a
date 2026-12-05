@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Auto Nhiệm Vụ VietUser (Stealth Active)
 // @namespace    http://tampermonkey.net/
-// @version      1.4
+// @version      1.5
 // @description  Tự động nhận nhiệm vụ, cuộn tới ảnh hướng dẫn, ẩn danh trạng thái luôn active, đếm giây cam, click bài viết ngẫu nhiên, copy mã và tự điền xác minh trên VietUser.
 // @match        *://*/*
 // @grant        GM_setValue
@@ -67,7 +67,7 @@
     // =========================================================================
     // CHẠY LOGIC TỰ ĐỘNG SAU KHI TRANG TẢI XONG
     // =========================================================================
-    window.addEventListener('DOMContentLoaded', () => {
+    function initAutomation() {
         // PHẦN 1: TRANG VIETUSER.COM
         if (IS_VIETUSER) {
             let hasClickedStart = false;
@@ -81,13 +81,16 @@
                 const guideImg = document.querySelector('img.guide-image, figure.guide-figure');
                 if (guideImg && guideImg.offsetParent !== null) {
                     hasScrolledToImage = true;
-                    guideImg.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-                    // Căn lại vị trí nếu ảnh chưa tải xong kích thước tại thời điểm cuộn
+                    const doScroll = () => {
+                        guideImg.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    };
+
+                    doScroll();
+                    // Căn lại sau 400ms và khi ảnh tải xong chiều cao thực tế
+                    setTimeout(doScroll, 400);
                     if (guideImg.tagName === 'IMG' && !guideImg.complete) {
-                        guideImg.addEventListener('load', () => {
-                            guideImg.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        }, { once: true });
+                        guideImg.addEventListener('load', doScroll, { once: true });
                     }
                 }
             }
@@ -124,13 +127,12 @@
                         hasClickedStart = true;
                         setTimeout(() => {
                             startBtn.click();
-                            setTimeout(scrollToGuideImage, 500);
                         }, 600);
                     }
                 }
 
-                // Dự phòng trường hợp trang tải lại hoặc phần hướng dẫn hiện ra trễ sau khi bấm Bắt đầu
-                if (hasClickedStart && !hasScrolledToImage) {
+                // Luôn kiểm tra và cuộn tới ảnh hướng dẫn ngay khi ảnh hiển thị
+                if (!hasScrolledToImage) {
                     scrollToGuideImage();
                 }
 
@@ -138,7 +140,7 @@
                 if (savedCode && !hasSubmittedCode) {
                     fillAndSubmitCode(savedCode);
                 }
-            }, 800);
+            }, 600);
 
             return;
         }
@@ -278,5 +280,11 @@
                 updateCountdownOverlay(`⏳ ${btnText}`, true);
             }
         }, 600);
-    });
+    }
+
+    if (document.readyState === 'loading') {
+        window.addEventListener('DOMContentLoaded', initAutomation);
+    } else {
+        initAutomation();
+    }
 })();
