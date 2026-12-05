@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Auto Nhiệm Vụ VietUser (Stealth Active)
 // @namespace    http://tampermonkey.net/
-// @version      1.2
-// @description  Tự động nhận nhiệm vụ, ẩn danh trạng thái luôn active, đếm giây cam, click bài viết ngẫu nhiên, copy mã và tự điền xác minh trên VietUser.
+// @version      1.3
+// @description  Tự động nhận nhiệm vụ, cuộn tới nút sao chép, ẩn danh trạng thái luôn active, đếm giây cam, click bài viết ngẫu nhiên, copy mã và tự điền xác minh trên VietUser.
 // @match        *://*/*
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -25,7 +25,6 @@
         const spoofScript = document.createElement('script');
         spoofScript.textContent = `
             (function() {
-                // Giữ nguyên chữ ký [native code] cho các hàm bị ghi đè
                 const nativeMap = new WeakMap();
                 const origToString = Function.prototype.toString;
                 Function.prototype.toString = function() {
@@ -39,7 +38,6 @@
                     return fn;
                 }
 
-                // 1. Giả lập tab luôn hiển thị (visible)
                 const getHidden = maskAsNative(function hidden() { return false; }, 'get hidden');
                 const getVisState = maskAsNative(function visibilityState() { return 'visible'; }, 'get visibilityState');
                 const hasFocusFn = maskAsNative(function hasFocus() { return true; }, 'hasFocus');
@@ -52,7 +50,6 @@
                     Object.defineProperty(Document.prototype, 'hasFocus', { value: hasFocusFn, configurable: true });
                 } catch (e) {}
 
-                // 2. Chặn sự kiện chuyển tab/mất tiêu điểm ở tầng bắt đầu (capture) mà không sửa addEventListener
                 const blockEvents = ['visibilitychange', 'webkitvisibilitychange', 'blur', 'pagehide'];
                 const stopHandler = function(e) {
                     e.stopImmediatePropagation();
@@ -74,9 +71,19 @@
         // PHẦN 1: TRANG VIETUSER.COM
         if (IS_VIETUSER) {
             let hasClickedStart = false;
+            let hasScrolledToCopy = false;
             let hasSubmittedCode = false;
 
             GM_setValue('vietuser_extracted_code', '');
+
+            function scrollToCopyButton() {
+                if (hasScrolledToCopy) return;
+                const copyBtn = document.querySelector('button.guide-copy');
+                if (copyBtn && copyBtn.offsetParent !== null) {
+                    hasScrolledToCopy = true;
+                    copyBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            }
 
             function fillAndSubmitCode(code) {
                 if (!code || code.length < 5 || hasSubmittedCode) return;
@@ -110,8 +117,14 @@
                         hasClickedStart = true;
                         setTimeout(() => {
                             startBtn.click();
+                            setTimeout(scrollToCopyButton, 500);
                         }, 600);
                     }
+                }
+
+                // Dự phòng trường hợp trang tải lại hoặc phần hướng dẫn hiện ra trễ sau khi bấm Bắt đầu
+                if (hasClickedStart && !hasScrolledToCopy) {
+                    scrollToCopyButton();
                 }
 
                 const savedCode = GM_getValue('vietuser_extracted_code', '');
