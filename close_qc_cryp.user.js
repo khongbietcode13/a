@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Auto Close Ads - CryptoLinkForEarn-5.0
+// @name         Auto Close Ads - CryptoLinkForEarn-6.0
 // @namespace    http://tampermonkey.net/
-// @version      5.0
+// @version      6.0
 // @description  Tự đóng quảng cáo, phím tắt Alt+1/2/3/4/5/6, hiển thị Limit và Tự động chuyển hướng trang chủ
 // @author       You
 // @match        https://cryptolinkforearn.com/*
@@ -49,12 +49,12 @@
         `;
         widget.innerHTML = `
             <div style="text-align: center; border-bottom: 1px solid rgba(255,255,255,0.4); padding-bottom: 4px; margin-bottom: 6px; text-transform: uppercase;">🔥 Tình trạng Limit</div>
-            <div id="limit-system">System (Alt+1): --</div>
+            <div id="limit-Vietuser">Vietuser (Alt+1): --</div>
             <div id="limit-directtraffic">Direct Traffic (Alt+2): --</div>
             <div id="limit-Link4m">Link4m (Alt+3): --</div>
             <div id="limit-apptraffic">AppTraffic (Alt+4): --</div>
             <div id="limit-layma">Lay ma (Alt+5): --</div>
-            <div id="limit-Vietuser">Vietuser (Alt+6): --</div>
+            <div id="limit-SiteTop">SiteTop (Alt+6): --</div>
         `;
 
         const appendWidget = () => {
@@ -94,19 +94,19 @@
     function updateLimitWidget() {
         createLimitWidget();
 
-        const systemEl = document.getElementById('limit-system');
+        const VietuserEl = document.getElementById('limit-Vietuser');
         const directTrafficEl = document.getElementById('limit-directtraffic');
         const Link4mEl = document.getElementById('limit-Link4m');
         const appTrafficEl = document.getElementById('limit-apptraffic');
         const laymaEl = document.getElementById('limit-layma');
-        const VietuserEl = document.getElementById('limit-Vietuser');
+        const SiteTopEl = document.getElementById('limit-SiteTop');
 
-        if (systemEl) systemEl.textContent = `System (Alt+1): ${getTaskLimit('System')}`;
+        if (VietuserEl) VietuserEl.textContent = `Vietuser (Alt+1): ${getTaskLimit('Vietuser')}`;
         if (directTrafficEl) directTrafficEl.textContent = `Direct Traffic (Alt+2): ${getTaskLimit('Direct Traffic')}`;
         if (Link4mEl) Link4mEl.textContent = `Link4m (Alt+3): ${getTaskLimit('Link4m')}`;
         if (appTrafficEl) appTrafficEl.textContent = `AppTraffic (Alt+4): ${getTaskLimit('AppTraffic')}`;
         if (laymaEl) laymaEl.textContent = `Lay ma (Alt+5): ${getTaskLimit('Lay ma')}`;
-        if (VietuserEl) VietuserEl.textContent = `Vietuser (Alt+6): ${getTaskLimit('Vietuser')}`;
+        if (SiteTopEl) SiteTopEl.textContent = `SiteTop (Alt+6): ${getTaskLimit('SiteTop')}`;
     }
 
     setInterval(updateLimitWidget, 1000);
@@ -140,7 +140,7 @@
 
         if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1') {
             e.preventDefault();
-            openTaskByName('System');
+            openTaskByName('Vietuser');
         } else if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2') {
             e.preventDefault();
             openTaskByName('Direct Traffic');
@@ -155,7 +155,7 @@
             openTaskByName('Lay ma');
         } else if (e.code === 'Digit6' || e.code === 'Numpad6' || e.key === '6') {
             e.preventDefault();
-            openTaskByName('Vietuser');
+            openTaskByName('SiteTop');
         }
     });
 
