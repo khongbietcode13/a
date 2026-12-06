@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Auto Nhiệm Vụ VietUser (Stealth Active)
 // @namespace    http://tampermonkey.net/
-// @version      1.5
-// @description  Tự động nhận nhiệm vụ, cuộn tới ảnh hướng dẫn, ẩn danh trạng thái luôn active, đếm giây cam, click bài viết ngẫu nhiên, copy mã và tự điền xác minh trên VietUser.
+// @version      1.6
+// @description  Tự động nhận nhiệm vụ, cuộn tới ảnh hướng dẫn, ẩn danh trạng thái luôn active, đếm giây cam, tự cuộn khi tạm dừng, click bài viết ngẫu nhiên, copy mã và tự điền xác minh trên VietUser.
 // @match        *://*/*
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -87,7 +87,6 @@
                     };
 
                     doScroll();
-                    // Căn lại sau 400ms và khi ảnh tải xong chiều cao thực tế
                     setTimeout(doScroll, 400);
                     if (guideImg.tagName === 'IMG' && !guideImg.complete) {
                         guideImg.addEventListener('load', doScroll, { once: true });
@@ -131,7 +130,6 @@
                     }
                 }
 
-                // Luôn kiểm tra và cuộn tới ảnh hướng dẫn ngay khi ảnh hiển thị
                 if (!hasScrolledToImage) {
                     scrollToGuideImage();
                 }
@@ -148,6 +146,7 @@
         // PHẦN 2: TRANG ĐÍCH (CHỨA WIDGET LẤY MÃ)
         let hasClickedRandomLink = false;
         let hasCopiedAndClosed = false;
+        let lastPauseScrollTime = 0;
 
         function updateCountdownOverlay(text, show) {
             let overlay = document.getElementById('vu-orange-countdown');
@@ -183,6 +182,19 @@
 
             overlay.textContent = text;
             overlay.style.display = 'block';
+        }
+
+        function nudgeScrollOnPause() {
+            const now = Date.now();
+            if (now - lastPauseScrollTime < 1200) return;
+            lastPauseScrollTime = now;
+
+            const currentY = window.scrollY || document.documentElement.scrollTop || 0;
+            // Ưu tiên cuộn lên 180px; nếu đã sát đỉnh trang thì cuộn xuống 180px để vẫn phát sinh sự kiện scroll
+            const deltaY = currentY > 120 ? -180 : 180;
+
+            window.scrollBy({ top: deltaY, behavior: 'smooth' });
+            window.dispatchEvent(new Event('scroll', { bubbles: true }));
         }
 
         function clickRandomArticleLink() {
@@ -275,7 +287,17 @@
                 return;
             }
 
-            // 4. Trạng thái đang đếm giây
+            // 4. Trạng thái TẠM DỪNG (class paused-prompt hoặc chữ "tạm dừng" / "cuộn trang") -> Tự cuộn lên 1 xíu
+            const isPaused = actionBtn.classList.contains('paused-prompt') ||
+                             lowerText.includes('tạm dừng') ||
+                             lowerText.includes('cuộn trang');
+            if (isPaused) {
+                updateCountdownOverlay(`⏳ ${btnText}`, true);
+                nudgeScrollOnPause();
+                return;
+            }
+
+            // 5. Trạng thái đang đếm giây bình thường
             if (actionBtn.disabled || /\d+/.test(btnText)) {
                 updateCountdownOverlay(`⏳ ${btnText}`, true);
             }
