@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Auto Mission, Auto Confirm & Limit - Minuc.vn
 // @namespace    http://tampermonkey.net/
-// @version      1.7
-// @description  Hiển thị lượt còn lại, phím tắt Alt+1..8, Alt+W đổi phép toán, tự cuộn ô nhập, tự động bấm Thực Hiện, Xác Nhận (1 lần), OK và đóng các tab minuc cũ
+// @version      1.8
+// @description  Hiển thị lượt còn lại, phím tắt Alt+1..8, Alt+W đổi phép toán, tự cuộn ô nhập, tự động bấm Thực Hiện, Xác Nhận (1 lần), tự reload khi sai captcha, bấm OK và đóng các tab minuc cũ
 // @author       You
 // @match        https://minuc.vn/*
 // @match        https://*.minuc.vn/*
@@ -87,12 +87,13 @@
     ];
 
     // ==========================================
-    // 1. TỰ ĐỘNG CUỘN Ô NHẬP & CLICK CÁC NÚT XÁC NHẬN
+    // 1. TỰ ĐỘNG CUỘN Ô NHẬP & XỬ LÝ POPUP XÁC NHẬN
     // ==========================================
     let scrolledToCaptcha = false;
     let clickedModalGo = false;
     let clickedConfirmMission = false;
     let clickedSuccessOk = false;
+    let isReloadingOnError = false;
 
     function scrollToCaptchaInput(force = false) {
         if (scrolledToCaptcha && !force) return;
@@ -147,24 +148,37 @@
             }
         }
 
-        // C. Nút "OK" (button.swal2-confirm) khi hiện thông báo "Thành công!"
+        // C. Xử lý Popup thông báo SweetAlert2 (.swal2-popup)
         const swalPopup = document.querySelector('.swal2-popup');
-        const okBtn = document.querySelector('button.swal2-confirm');
-        if (swalPopup && okBtn && !clickedSuccessOk) {
+        if (swalPopup) {
             const popupText = swalPopup.textContent || '';
-            const style = getComputedStyle(okBtn);
-            const isVisible = style.display !== 'none' && style.visibility !== 'hidden' && okBtn.offsetParent !== null;
 
-            if (isVisible && /thành công/i.test(popupText)) {
-                clickedSuccessOk = true;
+            // C1. Nếu thông báo "Mã captcha không chính xác" -> Tự động reload trang
+            if (/mã captcha không chính xác/i.test(popupText) && !isReloadingOnError) {
+                isReloadingOnError = true;
                 setTimeout(() => {
-                    okBtn.click();
-                    // Đóng toàn bộ các tab minuc khác sau khi bấm OK
-                    closeAllOtherMinucTabs();
-                    setTimeout(() => { clickedSuccessOk = false; }, 2000);
+                    location.reload();
                 }, 150);
+                return;
             }
-        } else if (!swalPopup) {
+
+            // C2. Nút "OK" khi hiện thông báo "Thành công!"
+            const okBtn = document.querySelector('button.swal2-confirm');
+            if (okBtn && !clickedSuccessOk) {
+                const style = getComputedStyle(okBtn);
+                const isVisible = style.display !== 'none' && style.visibility !== 'hidden' && okBtn.offsetParent !== null;
+
+                if (isVisible && /thành công/i.test(popupText)) {
+                    clickedSuccessOk = true;
+                    setTimeout(() => {
+                        okBtn.click();
+                        // Đóng toàn bộ các tab minuc khác sau khi bấm OK
+                        closeAllOtherMinucTabs();
+                        setTimeout(() => { clickedSuccessOk = false; }, 2000);
+                    }, 150);
+                }
+            }
+        } else {
             clickedSuccessOk = false;
         }
     }
