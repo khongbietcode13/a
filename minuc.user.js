@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Auto Mission, Auto Confirm & Limit - Minuc.vn
 // @namespace    http://tampermonkey.net/
-// @version      1.6
-// @description  Hiển thị lượt còn lại, phím tắt Alt+1..8, Alt+W đổi phép toán, tự động bấm Thực Hiện, Xác Nhận, OK và đóng các tab minuc cũ
+// @version      1.7
+// @description  Hiển thị lượt còn lại, phím tắt Alt+1..8, Alt+W đổi phép toán, tự cuộn ô nhập, tự động bấm Thực Hiện, Xác Nhận (1 lần), OK và đóng các tab minuc cũ
 // @author       You
 // @match        https://minuc.vn/*
 // @match        https://*.minuc.vn/*
@@ -87,13 +87,30 @@
     ];
 
     // ==========================================
-    // 1. TỰ ĐỘNG CLICK CÁC NÚT XÁC NHẬN & OK THÀNH CÔNG
+    // 1. TỰ ĐỘNG CUỘN Ô NHẬP & CLICK CÁC NÚT XÁC NHẬN
     // ==========================================
+    let scrolledToCaptcha = false;
     let clickedModalGo = false;
     let clickedConfirmMission = false;
     let clickedSuccessOk = false;
 
+    function scrollToCaptchaInput(force = false) {
+        if (scrolledToCaptcha && !force) return;
+
+        const captchaInput = document.querySelector('input.form-control[name="captcha"], input[name="captcha"]');
+        if (captchaInput && captchaInput.offsetParent !== null) {
+            scrolledToCaptcha = true;
+            setTimeout(() => {
+                captchaInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                captchaInput.focus({ preventScroll: true });
+            }, 200);
+        }
+    }
+
     function autoClickConfirmButtons() {
+        // 0. Tự động cuộn xuống ô nhập kết quả phép tính
+        scrollToCaptchaInput(false);
+
         // A. Nút "Thực Hiện" trong popup Sẵn sàng thực hiện! (#cmm-btn-go)
         const modal = document.getElementById('confirmMissionModal');
         const goBtn = document.getElementById('cmm-btn-go');
@@ -112,7 +129,7 @@
             clickedModalGo = false;
         }
 
-        // B. Nút "Xác Nhận" ở trang confirm-mission (#confirmMissionBtn)
+        // B. Nút "Xác Nhận" ở trang confirm-mission (#confirmMissionBtn) - CHỈ BẤM 1 LẦN DUY NHẤT
         const confirmBtn = document.getElementById('confirmMissionBtn');
         if (confirmBtn && !clickedConfirmMission) {
             const style = getComputedStyle(confirmBtn);
@@ -126,7 +143,6 @@
                 clickedConfirmMission = true;
                 setTimeout(() => {
                     confirmBtn.click();
-                    setTimeout(() => { clickedConfirmMission = false; }, 3000);
                 }, 100);
             }
         }
@@ -153,7 +169,8 @@
         }
     }
 
-    // Quét liên tục mỗi 150ms + theo dõi thay đổi DOM
+    // Chạy ngay khi load trang + quét liên tục mỗi 150ms + theo dõi thay đổi DOM
+    scrollToCaptchaInput(false);
     setInterval(autoClickConfirmButtons, 150);
     const observer = new MutationObserver(autoClickConfirmButtons);
     if (document.body) {
@@ -255,12 +272,13 @@
     window.addEventListener('keydown', function (e) {
         if (!e.altKey) return;
 
-        // Phím tắt Alt + W: Bấm nút "Đổi Phép Toán" (#reloadBtn)
+        // Phím tắt Alt + W: Bấm nút "Đổi Phép Toán" (#reloadBtn) & focus lại ô nhập
         if (e.code === 'KeyW' || e.key.toLowerCase() === 'w' || e.key.toLowerCase() === 'ư') {
             const reloadBtn = document.getElementById('reloadBtn');
             if (reloadBtn && !reloadBtn.disabled && reloadBtn.offsetParent !== null) {
                 e.preventDefault();
                 reloadBtn.click();
+                scrollToCaptchaInput(true);
             }
             return;
         }
