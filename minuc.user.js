@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Auto Mission, Auto Confirm & Limit - Minuc.vn
 // @namespace    http://tampermonkey.net/
-// @version      1.9
+// @version      2.0
 // @description  Hiển thị lượt còn lại, phím tắt Alt+1..8, Alt+W đổi phép toán, tự cuộn ô nhập, tự động bấm Thực Hiện, Xác Nhận (1 lần), tự reload khi sai captcha, bấm OK và đóng các tab minuc cũ
 // @author       You
 // @match        https://minuc.vn/*
@@ -80,7 +80,7 @@
         { key: '2', name: 'DirectG', id: 'limit-directg' },
         { key: '3', name: 'Link4M', id: 'limit-link4m' },
         { key: '4', name: 'Sitetop1', id: 'limit-sitetop1' },
-        { key: '5', name: 'Bbmkts', id: 'limit-bbmkts' },
+        { key: '5', name: ' Link999W', id: 'limit- Link999W' },
         { key: '6', name: 'AZlink', id: 'limit-azlink' },
         { key: '7', name: 'TrafficViet', id: 'limit-trafficviet' },
         { key: '8', name: 'VietUser', id: 'limit-vietuser' }
