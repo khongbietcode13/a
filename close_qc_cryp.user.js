@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Auto Close Ads - CryptoLinkForEarn-6.1
+// @name         Auto Close Ads - CryptoLinkForEarn-6.2
 // @namespace    http://tampermonkey.net/
-// @version      6.1
+// @version      6.2
 // @description  Tự đóng quảng cáo, phím tắt Alt+0/1/2/3/4/5/6, hiển thị Limit và Tự động chuyển hướng trang chủ
 // @author       You
 // @match        https://cryptolinkforearn.com/*
@@ -92,15 +92,20 @@
         const card = findTaskCard(taskKeyword);
         if (!card) return 'Không tìm thấy';
 
-        // Tìm chuỗi dạng 0/2, 1/2... trong card
-        const match = card.textContent.match(/\b\d+\s*\/\s*\d+\b/);
-        if (match) return match[0].replace(/\s+/g, '');
-
-        const limitEl = card.querySelector('.limit-text, p');
-        if (limitEl && limitEl.textContent.trim()) {
-            return limitEl.textContent.trim();
+        // 1. Quét trực tiếp các thẻ span trong card có nội dung dạng "0 / 2" hoặc "1/100"
+        const spans = card.querySelectorAll('span');
+        for (const span of spans) {
+            const txt = span.textContent.trim();
+            if (/^\d+\s*\/\s*\d+$/.test(txt)) {
+                return txt.replace(/\s+/g, '');
+            }
         }
-        return 'Có sẵn';
+
+        // 2. Dự phòng: tìm chuỗi số/số trong toàn bộ card (không dùng \b để tránh dính chữ CLC)
+        const match = card.textContent.match(/(\d+\s*\/\s*\d+)/);
+        if (match) return match[1].replace(/\s+/g, '');
+
+        return 'Không rõ';
     }
 
     function updateLimitWidget() {
@@ -131,7 +136,6 @@
             return;
         }
 
-        // Nếu là thẻ <a> có link thật thì mở tab mới, nếu là <button> hoặc href="#" thì click trực tiếp
         if (actionEl.tagName === 'A') {
             const href = actionEl.getAttribute('href');
             if (href && href !== '#' && !href.startsWith('javascript:')) {
