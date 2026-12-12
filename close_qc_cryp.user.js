@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Auto Close Ads - CryptoLinkForEarn-6.0
+// @name         Auto Close Ads - CryptoLinkForEarn-6.1
 // @namespace    http://tampermonkey.net/
-// @version      6.0
-// @description  Tự đóng quảng cáo, phím tắt Alt+1/2/3/4/5/6, hiển thị Limit và Tự động chuyển hướng trang chủ
+// @version      6.1
+// @description  Tự đóng quảng cáo, phím tắt Alt+0/1/2/3/4/5/6, hiển thị Limit và Tự động chuyển hướng trang chủ
 // @author       You
 // @match        https://cryptolinkforearn.com/*
 // @match        https://*.cryptolinkforearn.com/*
@@ -20,6 +20,30 @@
     if (currentUrl === 'https://cryptolinkforearn.com/' || currentUrl === 'https://cryptolinkforearn.com') {
         window.location.replace('https://cryptolinkforearn.com/links');
         return;
+    }
+
+    // Danh sách cấu hình nhiệm vụ & phím tắt
+    const TASKS = [
+        { id: 'Vietuser', label: 'Vietuser (Alt+1)', keyword: 'Vietuser', keyDigit: '1' },
+        { id: 'directtraffic', label: 'Direct Traffic (Alt+2)', keyword: 'Direct Traffic', keyDigit: '2' },
+        { id: 'Link4m', label: 'Link4m (Alt+3)', keyword: 'Link4m', keyDigit: '3' },
+        { id: 'apptraffic', label: 'AppTraffic (Alt+4)', keyword: 'AppTraffic', keyDigit: '4' },
+        { id: 'layma', label: 'Lay ma (Alt+5)', keyword: 'Lay ma', keyDigit: '5' },
+        { id: 'SiteTop', label: 'SiteTop (Alt+6)', keyword: 'SiteTop', keyDigit: '6' },
+        { id: 'Link99', label: 'Link99 (Alt+0)', keyword: 'Link99', keyDigit: '0' }
+    ];
+
+    // Hàm tìm thẻ Card bao ngoài nhiệm vụ theo tên trong <h5>
+    function findTaskCard(taskKeyword) {
+        const regex = new RegExp(taskKeyword, 'i');
+        const headings = document.querySelectorAll('h5');
+        for (const h5 of headings) {
+            if (regex.test(h5.textContent.trim())) {
+                return h5.closest('.card, [data-card], div[class*="rounded"], div[id^="pcl-"]')
+                    || h5.parentElement?.parentElement?.parentElement;
+            }
+        }
+        return null;
     }
 
     // ==========================================
@@ -47,14 +71,11 @@
             line-height: 1.5;
             border: 2px solid #ffffff;
         `;
+
+        const rowsHtml = TASKS.map(t => `<div id="limit-${t.id}">${t.label}: --</div>`).join('');
         widget.innerHTML = `
             <div style="text-align: center; border-bottom: 1px solid rgba(255,255,255,0.4); padding-bottom: 4px; margin-bottom: 6px; text-transform: uppercase;">🔥 Tình trạng Limit</div>
-            <div id="limit-Vietuser">Vietuser (Alt+1): --</div>
-            <div id="limit-directtraffic">Direct Traffic (Alt+2): --</div>
-            <div id="limit-Link4m">Link4m (Alt+3): --</div>
-            <div id="limit-apptraffic">AppTraffic (Alt+4): --</div>
-            <div id="limit-layma">Lay ma (Alt+5): --</div>
-            <div id="limit-SiteTop">SiteTop (Alt+6): --</div>
+            ${rowsHtml}
         `;
 
         const appendWidget = () => {
@@ -67,100 +88,81 @@
         else document.addEventListener('DOMContentLoaded', appendWidget);
     }
 
-    // Lấy limit linh hoạt & chính xác hơn
     function getTaskLimit(taskKeyword) {
-        const headings = document.querySelectorAll('h5');
-        for (const h5 of headings) {
-            const text = h5.textContent.trim();
-            // Quét từ khóa không phân biệt hoa thường
-            if (new RegExp(taskKeyword, 'i').test(text)) {
-                // Cách 1: Tìm trong khung chứa (Card)
-                const parentCard = h5.closest('div[class*="rounded"], div[id^="pcl-"]') || h5.parentElement;
-                if (parentCard) {
-                    const limitEl = parentCard.querySelector('.limit-text') || parentCard.querySelector('p');
-                    if (limitEl && limitEl.textContent.trim()) {
-                        return limitEl.textContent.trim();
-                    }
-                }
-                // Cách 2: Tìm phần tử ngay bên dưới h5
-                if (h5.nextElementSibling && h5.nextElementSibling.textContent.includes('Limit')) {
-                    return h5.nextElementSibling.textContent.trim();
-                }
-            }
+        const card = findTaskCard(taskKeyword);
+        if (!card) return 'Không tìm thấy';
+
+        // Tìm chuỗi dạng 0/2, 1/2... trong card
+        const match = card.textContent.match(/\b\d+\s*\/\s*\d+\b/);
+        if (match) return match[0].replace(/\s+/g, '');
+
+        const limitEl = card.querySelector('.limit-text, p');
+        if (limitEl && limitEl.textContent.trim()) {
+            return limitEl.textContent.trim();
         }
-        return 'Không tìm thấy';
+        return 'Có sẵn';
     }
 
     function updateLimitWidget() {
         createLimitWidget();
-
-        const VietuserEl = document.getElementById('limit-Vietuser');
-        const directTrafficEl = document.getElementById('limit-directtraffic');
-        const Link4mEl = document.getElementById('limit-Link4m');
-        const appTrafficEl = document.getElementById('limit-apptraffic');
-        const laymaEl = document.getElementById('limit-layma');
-        const SiteTopEl = document.getElementById('limit-SiteTop');
-
-        if (VietuserEl) VietuserEl.textContent = `Vietuser (Alt+1): ${getTaskLimit('Vietuser')}`;
-        if (directTrafficEl) directTrafficEl.textContent = `Direct Traffic (Alt+2): ${getTaskLimit('Direct Traffic')}`;
-        if (Link4mEl) Link4mEl.textContent = `Link4m (Alt+3): ${getTaskLimit('Link4m')}`;
-        if (appTrafficEl) appTrafficEl.textContent = `AppTraffic (Alt+4): ${getTaskLimit('AppTraffic')}`;
-        if (laymaEl) laymaEl.textContent = `Lay ma (Alt+5): ${getTaskLimit('Lay ma')}`;
-        if (SiteTopEl) SiteTopEl.textContent = `SiteTop (Alt+6): ${getTaskLimit('SiteTop')}`;
+        for (const task of TASKS) {
+            const el = document.getElementById(`limit-${task.id}`);
+            if (el) {
+                el.textContent = `${task.label}: ${getTaskLimit(task.keyword)}`;
+            }
+        }
     }
 
     setInterval(updateLimitWidget, 1000);
 
     // ==========================================
-    // 2. PHÍM TẮT MỞ LINK NHIỆM VỤ (ALT + 1, 2, 3, 4, 5, 6)
+    // 2. PHÍM TẮT MỞ LINK NHIỆM VỤ (ALT + 0..6)
     // ==========================================
     function openTaskByName(taskKeyword) {
-        const headings = document.querySelectorAll('h5');
+        const card = findTaskCard(taskKeyword);
+        if (!card) {
+            console.warn(`[AutoShortcut] Không tìm thấy nhiệm vụ nào chứa tên: "${taskKeyword}"`);
+            return;
+        }
 
-        for (const h5 of headings) {
-            const text = h5.textContent.trim();
-            if (new RegExp(taskKeyword, 'i').test(text)) {
-                const parentCard = h5.closest('div[class*="rounded"], div[id^="pcl-"]') || h5.parentElement.parentElement;
+        const actionEl = card.querySelector('a[href], button');
+        if (!actionEl) {
+            console.warn(`[AutoShortcut] Tìm thấy card "${taskKeyword}" nhưng không thấy nút nhận link.`);
+            return;
+        }
 
-                if (parentCard) {
-                    const link = parentCard.querySelector('a[href]');
-                    if (link) {
-                        console.log(`[AutoShortcut] Đã tìm thấy link cho ${taskKeyword}:`, link.href);
-                        window.open(link.href, '_blank');
-                        return;
-                    }
-                }
+        // Nếu là thẻ <a> có link thật thì mở tab mới, nếu là <button> hoặc href="#" thì click trực tiếp
+        if (actionEl.tagName === 'A') {
+            const href = actionEl.getAttribute('href');
+            if (href && href !== '#' && !href.startsWith('javascript:')) {
+                console.log(`[AutoShortcut] Mở link cho ${taskKeyword}:`, actionEl.href);
+                window.open(actionEl.href, '_blank');
+                return;
             }
         }
-        console.warn(`[AutoShortcut] Không tìm thấy nhiệm vụ nào chứa tên: "${taskKeyword}"`);
+
+        console.log(`[AutoShortcut] Click nút nhận link cho ${taskKeyword}`);
+        actionEl.click();
     }
 
     window.addEventListener('keydown', function (e) {
         if (!e.altKey) return;
 
-        if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1') {
-            e.preventDefault();
-            openTaskByName('Vietuser');
-        } else if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2') {
-            e.preventDefault();
-            openTaskByName('Direct Traffic');
-        } else if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3') {
-            e.preventDefault();
-            openTaskByName('Link4m');
-        } else if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4') {
-            e.preventDefault();
-            openTaskByName('AppTraffic');
-        } else if (e.code === 'Digit5' || e.code === 'Numpad5' || e.key === '5') {
-            e.preventDefault();
-            openTaskByName('Lay ma');
-        } else if (e.code === 'Digit6' || e.code === 'Numpad6' || e.key === '6') {
-            e.preventDefault();
-            openTaskByName('SiteTop');
+        for (const task of TASKS) {
+            if (
+                e.code === `Digit${task.keyDigit}` ||
+                e.code === `Numpad${task.keyDigit}` ||
+                e.key === task.keyDigit
+            ) {
+                e.preventDefault();
+                openTaskByName(task.keyword);
+                break;
+            }
         }
     });
 
     // ==========================================
-    // 3. CODE TỰ ĐỘNG ĐÓNG QUẢNG CÁO 
+    // 3. CODE TỰ ĐỘNG ĐÓNG QUẢNG CÁO
     // ==========================================
     function clickX(svg) {
         console.log('[AutoClose] FOUND X:', svg);
