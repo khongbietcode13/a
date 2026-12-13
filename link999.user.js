@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Auto Step & Shadow DOM Clicker (TrafficVip / Octo)
 // @namespace    http://tampermonkey.net/
-// @version      1.0
-// @description  Tự động xử lý các bước Lấy mã Step, Click bài viết ngẫu nhiên và ưu tiên Bấm vào đây để tiếp tục trong Shadow DOM
+// @version      1.1
+// @description  Tự động xử lý các bước Lấy mã Step, Click bài viết ngẫu nhiên (tránh Sitemap) và ưu tiên Bấm vào đây để tiếp tục trong Shadow DOM
 // @author       You
 // @match        *://*/*
 // @grant        none
@@ -74,15 +74,24 @@
                 return false;
             }
 
+            // Bỏ qua nếu chữ hiển thị của link có chứa "sitemap"
+            const linkText = (a.textContent || '').trim().toLowerCase();
+            if (linkText.includes('sitemap')) return false;
+
             try {
                 const urlObj = new URL(a.href);
                 // Chỉ lấy link cùng tên miền và khác trang hiện tại
                 if (urlObj.origin !== currentOrigin) return false;
                 if (urlObj.pathname === '/' || urlObj.pathname === currentPath) return false;
 
-                // Loại trừ các trang hệ thống, chính sách, danh mục chung
+                // Loại trừ các trang hệ thống, sitemap, file xml, chính sách, danh mục chung
                 const lowerPath = urlObj.pathname.toLowerCase();
-                const blacklist = ['/category/', '/tag/', '/author/', '/page/', 'lien-he', 'gioi-thieu', 'chinh-sach', 'dieu-khoan', 'dang-nhap', 'dang-ky', 'wp-admin', 'wp-login'];
+                const blacklist = [
+                    'sitemap', '.xml', '/feed', '/rss',
+                    '/category/', '/tag/', '/author/', '/page/',
+                    'lien-he', 'gioi-thieu', 'chinh-sach', 'dieu-khoan',
+                    'dang-nhap', 'dang-ky', 'wp-admin', 'wp-login'
+                ];
                 if (blacklist.some(word => lowerPath.includes(word))) return false;
 
                 // Ưu tiên link có độ dài đường dẫn giống bài viết
@@ -180,7 +189,4 @@
         }
     }
 
-    // Quét liên tục mỗi 400ms để phản ứng tức thì khi nút đổi trạng thái
-    setInterval(processOctoButtons, 400);
-
-})();
+    // Quét liên tục mỗi
