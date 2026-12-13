@@ -1,9 +1,8 @@
-
 // ==UserScript==
 // @name         LinkHuongDan - Green OCR Scanner
 // @namespace    linkhuongdan-image-scanner
-// @version      2.4.0
-// @description  Tu dong nhan dien anh bai viet va OCR URL
+// @version      2.5.0
+// @description  Tu dong nhan dien anh bai viet, cuon toi anh va OCR URL
 // @match        *://linkhuongdan.online/*
 // @match        *://*.linkhuongdan.online/*
 // @downloadURL  https://raw.githubusercontent.com/khongbietcode13/a/main/quet_ma_octo.user.js
@@ -23,6 +22,7 @@
     let worker = null;
     let foundLinks = new Set();
     let busy = false;
+    let hasAutoScrolled = false;
 
     // ==============================
     // GIAO DIEN
@@ -169,7 +169,7 @@
     const header = document.getElementById('lhd-header');
 
     // ==============================
-    // KE0 THA GIAO DIEN
+    // KEO THA GIAO DIEN
     // ==============================
 
     let dragging = false;
@@ -251,6 +251,22 @@
         });
 
         return images;
+    }
+
+    // ==============================
+    // TU DONG CUON XUONG ANH MUC TIEU
+    // ==============================
+
+    function scrollToImage(img) {
+        if (!img) return;
+
+        const rect = img.getBoundingClientRect();
+        const targetY = rect.top + window.scrollY - 20;
+
+        window.scrollTo({
+            top: Math.max(0, targetY),
+            behavior: 'smooth'
+        });
     }
 
     // ==============================
@@ -449,6 +465,11 @@
                 return;
             }
 
+            // Tu dong cuon toi anh dau tien tim duoc khi moi vao trang
+            if (!hasAutoScrolled) {
+                scrollToImage(images[0]);
+            }
+
             status.textContent =
                 '> FOUND ' + images.length + ' IMAGE(S)';
 
@@ -470,6 +491,12 @@
                     scanned + '/' + images.length;
 
                 await waitForImage(img);
+
+                // Can chinh lai vi tri cuon sau khi anh tai xong khung hinh
+                if (scanned === 1 && !hasAutoScrolled) {
+                    scrollToImage(img);
+                    hasAutoScrolled = true;
+                }
 
                 const imageURL = getImageURL(img);
 
