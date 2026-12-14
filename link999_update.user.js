@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Octo All-in-One v16.8 (Auto Tab Bounce Anti-Stall + Auto Link Goc + OCR + Unified UI)
+// @name         Octo All-in-One v16.9 (Smooth Tab Bounce Anti-Stall + Auto Link Goc + OCR + Unified UI)
 // @namespace    http://tampermonkey.net/
-// @version      16.8
-// @description  Gộp 3 trong 1: Tự mở finishfinish/* & bấm Link Gốc, tự quét link OCR, tự động chạy ngầm lấy mã + tự nhảy tab đánh thức khi khựng đếm ngược
+// @version      16.9
+// @description  Gộp 3 trong 1: Tự mở finishfinish/* & bấm Link Gốc, tự quét link OCR, tự động chạy ngầm lấy mã + nhảy tab mượt khi khựng đếm ngược
 // @author       You
 // @match        *://*/*
 // @require      https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js
@@ -181,24 +181,6 @@
             }
         });
 
-        // Khi tab nhiệm vụ báo bị khựng -> nhảy sang tab nhiệm vụ để đánh thức, rồi tab đó tự nhảy về lại đây
-        GM_addValueChangeListener('octo_stall_bounce', function (name, oldVal, newVal) {
-            if (!newVal || !GM_getValue('octo_v14_running', false)) return;
-            window.name = MAIN_TAB_NAME;
-            try {
-                const workerWin = window.open('', WORKER_TAB_NAME);
-                if (workerWin) {
-                    try {
-                        if (workerWin.location && workerWin.location.href === 'about:blank') {
-                            workerWin.close();
-                            return;
-                        }
-                    } catch (crossOriginOk) {}
-                    workerWin.focus();
-                }
-            } catch (e) {}
-        });
-
         setInterval(() => {
             const latestSignal = GM_getValue('close_linkhuongdan_signal', 0);
             if (latestSignal > initCloseSignal) {
@@ -328,7 +310,7 @@
     }
 
     // =========================================================================
-    // PHẦN E: LUỒNG XỬ LÝ TẠI TRANG ĐÍCH (AUTO TAB BOUNCE + CLICK LINK /*)
+    // PHẦN E: LUỒNG XỬ LÝ TẠI TRANG ĐÍCH (SMOOTH TAB BOUNCE + CLICK LINK /*)
     // =========================================================================
     if (isWorkerTab) {
         reportStatus(`Đang xử lý tại (${currentHost})...`);
@@ -418,32 +400,55 @@
             }
         });
 
-        // Nhảy sang tab nhiệm vụ để đánh thức bộ đếm rồi nhảy về lại linkhuongdan
-        function bounceToWorkerAndReturn(targetEl) {
+        function returnFocusToMainTab() {
+            try {
+                const mainWin = window.open('', MAIN_TAB_NAME);
+                if (mainWin) {
+                    try {
+                        if (mainWin.location && mainWin.location.href === 'about:blank') {
+                            mainWin.close();
+                            return;
+                        }
+                    } catch (crossOriginOk) {}
+                    mainWin.focus();
+                }
+            } catch (e) {}
+        }
+
+        // Nhảy sang tab nhiệm vụ, chờ đủ 1 nhịp giảm giây (tối đa 2.2s) rồi mới quay về linkhuongdan
+        function bounceToWorkerAndReturn(targetEl, stalledText) {
             if (isBouncingTab || Date.now() < bounceCooldownUntil) return;
             isBouncingTab = true;
-            bounceCooldownUntil = Date.now() + 2800;
+            bounceCooldownUntil = Date.now() + 5000;
 
             simulateAutoActiveMouse(targetEl, true);
             GM_setValue('octo_stall_bounce', { time: Date.now() });
             try { window.focus(); } catch (e) {}
 
-            bgDelay(() => {
-                try {
-                    const mainWin = window.open('', MAIN_TAB_NAME);
-                    if (mainWin) {
-                        try {
-                            if (mainWin.location && mainWin.location.href === 'about:blank') {
-                                mainWin.close();
-                                isBouncingTab = false;
-                                return;
-                            }
-                        } catch (crossOriginOk) {}
-                        mainWin.focus();
-                    }
-                } catch (e) {}
-                isBouncingTab = false;
-            }, 320);
+            const bounceStartedAt = Date.now();
+            const waitTickAndReturn = () => {
+                if (isFinished || !GM_getValue('octo_v14_running', false)) {
+                    isBouncingTab = false;
+                    return;
+                }
+
+                simulateAutoActiveMouse(targetEl, false);
+                const elapsed = Date.now() - bounceStartedAt;
+                const currentSpan = queryAllDeep('span.octo-button-text')[0];
+                const nowText = currentSpan ? currentSpan.textContent.trim() : '';
+
+                // Nếu số giây đã giảm (hoặc đã chờ đủ 2.2s) thì đợi thêm 350ms cho ổn định rồi quay về
+                if ((nowText && nowText !== stalledText && elapsed >= 600) || elapsed >= 2200) {
+                    bgDelay(() => {
+                        returnFocusToMainTab();
+                        isBouncingTab = false;
+                    }, 350);
+                } else {
+                    bgDelay(waitTickAndReturn, 300);
+                }
+            };
+
+            bgDelay(waitTickAndReturn, 500);
         }
 
         function simulateAutoActiveMouse(targetEl = null, forceWakeUp = false) {
@@ -494,9 +499,9 @@
                 document.dispatchEvent(new Event('focus'));
 
                 if (forceWakeUp) {
-                    window.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 20 }));
-                    window.scrollBy(0, 2);
-                    window.scrollBy(0, -2);
+                    window.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 30 }));
+                    window.scrollBy(0, 6);
+                    window.scrollBy(0, -6);
                     window.dispatchEvent(new Event('scroll'));
                     document.dispatchEvent(new Event('visibilitychange'));
                 }
@@ -760,14 +765,14 @@
                     return;
                 }
 
-                // Đang đếm ngược: nếu đứng yên >= 1.5s thì nhảy sang tab này rồi nhảy về linkhuongdan
+                // Đang đếm ngược: nếu đứng yên >= 2.2s thì chuyển sang tab này chờ giảm giây rồi mới quay về
                 if (/\d+\s*(S|GIÂY)/i.test(upper) && !upper.includes('STEP')) {
                     if (text !== lastCountdownText) {
                         lastCountdownText = text;
                         lastCountdownChangeAt = Date.now();
-                    } else if (Date.now() - lastCountdownChangeAt >= 1500) {
+                    } else if (Date.now() - lastCountdownChangeAt >= 2200) {
                         lastCountdownChangeAt = Date.now();
-                        bounceToWorkerAndReturn(clickableBtn);
+                        bounceToWorkerAndReturn(clickableBtn, text);
                     }
                     reportStepStatus(`Web đang đếm ngược: "${text}"`);
                     continue;
@@ -1344,6 +1349,34 @@
         let timerInterval = null;
         let totalStartTime = 0;
         let stepStartTime = 0;
+
+        function focusWorkerTabSafely() {
+            if (!GM_getValue('octo_v14_running', false)) return;
+            window.name = MAIN_TAB_NAME;
+            try {
+                if (activeBgTab && typeof activeBgTab.focus === 'function') {
+                    activeBgTab.focus();
+                }
+            } catch (e) {}
+            try {
+                const workerWin = window.open('', WORKER_TAB_NAME);
+                if (workerWin) {
+                    try {
+                        if (workerWin.location && workerWin.location.href === 'about:blank') {
+                            workerWin.close();
+                            return;
+                        }
+                    } catch (crossOriginOk) {}
+                    workerWin.focus();
+                }
+            } catch (e) {}
+        }
+
+        GM_addValueChangeListener('octo_stall_bounce', function (name, oldVal, newVal) {
+            if (newVal) {
+                focusWorkerTabSafely();
+            }
+        });
 
         function startTimers() {
             stopTimers();
