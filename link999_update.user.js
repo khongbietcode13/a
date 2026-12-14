@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Octo All-in-One v16.9 (Smooth Tab Bounce Anti-Stall + Auto Link Goc + OCR + Unified UI)
+// @name         Octo All-in-One v16.10 (Strict Article Link Only + Smooth Tab Bounce + Auto Link Goc + OCR)
 // @namespace    http://tampermonkey.net/
-// @version      16.9
-// @description  Gộp 3 trong 1: Tự mở finishfinish/* & bấm Link Gốc, tự quét link OCR, tự động chạy ngầm lấy mã + nhảy tab mượt khi khựng đếm ngược
+// @version      16.10
+// @description  Gộp 3 trong 1: Chỉ mở đúng link trang-nguon/* (chặn quảng cáo/popunder), tự nhảy tab khi khựng, tự bấm Link Gốc và quét OCR
 // @author       You
 // @match        *://*/*
 // @require      https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js
@@ -310,7 +310,7 @@
     }
 
     // =========================================================================
-    // PHẦN E: LUỒNG XỬ LÝ TẠI TRANG ĐÍCH (SMOOTH TAB BOUNCE + CLICK LINK /*)
+    // PHẦN E: LUỒNG XỬ LÝ TẠI TRANG ĐÍCH (CHỈ MỞ ĐÚNG LINK TRANG-NGUON/*)
     // =========================================================================
     if (isWorkerTab) {
         reportStatus(`Đang xử lý tại (${currentHost})...`);
@@ -415,7 +415,6 @@
             } catch (e) {}
         }
 
-        // Nhảy sang tab nhiệm vụ, chờ đủ 1 nhịp giảm giây (tối đa 2.2s) rồi mới quay về linkhuongdan
         function bounceToWorkerAndReturn(targetEl, stalledText) {
             if (isBouncingTab || Date.now() < bounceCooldownUntil) return;
             isBouncingTab = true;
@@ -437,7 +436,6 @@
                 const currentSpan = queryAllDeep('span.octo-button-text')[0];
                 const nowText = currentSpan ? currentSpan.textContent.trim() : '';
 
-                // Nếu số giây đã giảm (hoặc đã chờ đủ 2.2s) thì đợi thêm 350ms cho ổn định rồi quay về
                 if ((nowText && nowText !== stalledText && elapsed >= 600) || elapsed >= 2200) {
                     bgDelay(() => {
                         returnFocusToMainTab();
@@ -550,58 +548,95 @@
             }, randomBetween(70, 130));
         }
 
+        // Chỉ lấy đúng link bài viết nội bộ dạng https://trang-nguon/slug (loại bỏ hoàn toàn quảng cáo, banner, menu)
         function getRandomArticleLink() {
             const currentOrigin = window.location.origin;
             const currentPath = window.location.pathname.replace(/\/+$/, '');
             const links = Array.from(document.querySelectorAll('a[href]'));
 
-            const singleSlugLinks = links.filter(a => {
-                const href = a.getAttribute('href');
-                if (!href || href.startsWith('#') || href.startsWith('javascript:') || href.startsWith('mailto:') || href.startsWith('tel:')) {
+            const adOrLayoutSelector = [
+                'ins', 'iframe', 'nav', 'header', 'footer', 'aside',
+                '[id*="ad-"]', '[id*="ads"]', '[id*="banner"]', '[id*="popup"]', '[id*="sponsor"]',
+                '[class*="ad-"]', '[class*="ads"]', '[class*="banner"]', '[class*="popup"]', '[class*="sponsor"]',
+                '[data-ad]', '[data-ad-client]', '[data-ad-slot]'
+            ].join(', ');
+
+            const reservedSlugs = new Set([
+                'sitemap', 'sitemap_index.xml', 'wp-admin', 'wp-login.php', 'feed', 'rss',
+                'tag', 'category', 'author', 'page', 'search', 'cart', 'checkout',
+                'my-account', 'privacy-policy', 'terms', 'contact', 'about', 'dmca', 'ads'
+            ]);
+
+            const validArticleLinks = links.filter(a => {
+                const rawHref = (a.getAttribute('href') || '').trim();
+                if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('javascript:') || rawHref.startsWith('mailto:') || rawHref.startsWith('tel:')) {
                     return false;
                 }
+
+                // Loại bỏ link quảng cáo / tài trợ / nằm trong khu vực quảng cáo hoặc thanh điều hướng
+                const rel = (a.getAttribute('rel') || '').toLowerCase();
+                if (rel.includes('sponsored') || rel.includes('nofollow')) return false;
+                if (a.closest(adOrLayoutSelector)) return false;
 
                 if (a.offsetParent === null) return false;
                 const style = getComputedStyle(a);
                 if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
 
                 const rect = a.getBoundingClientRect();
-                if (rect.width < 10 || rect.height < 10) return false;
+                if (rect.width < 15 || rect.height < 12) return false;
 
                 try {
                     const urlObj = new URL(a.href);
+                    // Phải trùng chính xác domain trang nguồn (không phải link quảng cáo ngoài)
                     if (urlObj.origin !== currentOrigin) return false;
+                    // Không chấp nhận link có tham số tracking (?ref=, ?utm_...) hoặc #
+                    if (urlObj.search || urlObj.hash) return false;
 
                     const targetPath = urlObj.pathname.replace(/\/+$/, '');
                     if (!targetPath || targetPath === currentPath || visitedPaths.has(targetPath)) {
                         return false;
                     }
 
+                    // Bắt buộc đúng dạng trang-nguon/* (chỉ 1 cấp slug sau domain)
                     const segments = targetPath.split('/').filter(Boolean);
                     if (segments.length !== 1) return false;
 
                     const slug = segments[0].toLowerCase();
-                    const systemBlacklist = ['sitemap', 'sitemap_index.xml', 'wp-admin', 'wp-login.php', 'feed', 'rss'];
-                    if (systemBlacklist.some(bad => slug.includes(bad)) || slug.endsWith('.xml')) {
+                    if (reservedSlugs.has(slug) || slug.endsWith('.xml') || slug.endsWith('.php') || slug.endsWith('.html')) {
                         return false;
                     }
+                    if (!/^[a-z0-9-]+$/i.test(slug) || slug.length < 4) return false;
 
-                    return slug.length >= 2;
+                    // Kiểm tra tiêu đề link có nội dung bài viết thật (tránh nút bấm ngắn kiểu "Xem ngay", "Tải về")
+                    const linkText = (a.textContent || '').replace(/\s+/g, ' ').trim();
+                    if (linkText.length < 10 && !a.querySelector('img')) return false;
+
+                    return true;
                 } catch (e) {
                     return false;
                 }
             });
 
-            if (singleSlugLinks.length === 0) return null;
+            if (validArticleLinks.length === 0) return null;
 
-            const articleAreaLinks = singleSlugLinks.filter(a =>
-                a.closest('article, main, #main, #content, .entry-content, .post-content, h1, h2, h3, h4')
+            // Ưu tiên link nằm trong vùng nội dung chính của bài viết
+            const mainContentLinks = validArticleLinks.filter(a =>
+                a.closest('article, main, #main, #content, .entry-content, .post-content, .single-post, .post-list, .related-posts')
             );
-            if (articleAreaLinks.length > 0) {
-                return articleAreaLinks[Math.floor(Math.random() * articleAreaLinks.length)];
-            }
+            const pool = mainContentLinks.length > 0 ? mainContentLinks : validArticleLinks;
 
-            return singleSlugLinks[Math.floor(Math.random() * singleSlugLinks.length)];
+            // Loại thêm các phần tử đang bị lớp phủ quảng cáo (z-index cao) đè lên trên
+            const unobstructed = pool.filter(a => {
+                const r = a.getBoundingClientRect();
+                if (r.top < 0 || r.bottom > window.innerHeight) return true;
+                const cx = Math.round(r.left + r.width / 2);
+                const cy = Math.round(r.top + r.height / 2);
+                const topEl = document.elementFromPoint(cx, cy);
+                return !topEl || a.contains(topEl) || topEl.contains(a);
+            });
+
+            const finalPool = unobstructed.length > 0 ? unobstructed : pool;
+            return finalPool[Math.floor(Math.random() * finalPool.length)];
         }
 
         function humanNavigateToArticle(articleEl, onDone) {
@@ -610,16 +645,20 @@
                 return;
             }
 
-            const targetHref = articleEl.href;
-            const startUrl = window.location.href;
+            // Chuẩn hóa URL sạch tuyệt đối dạng https://trang-nguon/slug
+            let cleanTargetUrl = '';
             try {
-                visitedPaths.add(new URL(targetHref).pathname.replace(/\/+$/, ''));
-            } catch (e) {}
+                const u = new URL(articleEl.href);
+                cleanTargetUrl = `${u.origin}${u.pathname}`;
+                visitedPaths.add(u.pathname.replace(/\/+$/, ''));
+            } catch (e) {
+                if (onDone) onDone();
+                return;
+            }
 
             window.name = WORKER_TAB_NAME;
-            if (articleEl.getAttribute('target') === '_blank') {
-                articleEl.removeAttribute('target');
-            }
+            articleEl.removeAttribute('target');
+            articleEl.href = cleanTargetUrl;
 
             try {
                 articleEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -629,60 +668,18 @@
             }
             window.dispatchEvent(new Event('scroll'));
 
+            // Điều hướng trực tiếp tới URL bài viết sạch để không kích hoạt script popunder quảng cáo khi click chuột
             bgDelay(() => {
-                const rect = articleEl.getBoundingClientRect();
-                const endX = Math.round(rect.left + rect.width * (0.3 + Math.random() * 0.4));
-                const endY = Math.round(rect.top + rect.height * (0.3 + Math.random() * 0.4));
-                const clickTarget = articleEl.querySelector('span, img, h2, h3, p') || articleEl;
-
-                const hoverOpts = {
-                    bubbles: true,
-                    cancelable: true,
-                    composed: true,
-                    view: window,
-                    clientX: endX,
-                    clientY: endY,
-                    screenX: endX + 80,
-                    screenY: endY + 90
-                };
-
+                GM_setValue('octo_v14_hop_time', Date.now());
                 try {
-                    clickTarget.dispatchEvent(new PointerEvent('pointerover', { ...hoverOpts, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
-                    clickTarget.dispatchEvent(new MouseEvent('mouseover', hoverOpts));
-                    clickTarget.dispatchEvent(new MouseEvent('mousemove', hoverOpts));
-                } catch (e) {}
-
+                    window.location.assign(cleanTargetUrl);
+                } catch (e) {
+                    window.location.href = cleanTargetUrl;
+                }
                 bgDelay(() => {
-                    const downOpts = { ...hoverOpts, button: 0, buttons: 1 };
-                    try {
-                        clickTarget.dispatchEvent(new PointerEvent('pointerdown', { ...downOpts, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
-                        clickTarget.dispatchEvent(new MouseEvent('mousedown', downOpts));
-                    } catch (e) {}
-
-                    bgDelay(() => {
-                        GM_setValue('octo_v14_hop_time', Date.now());
-                        try {
-                            const upOpts = { ...hoverOpts, button: 0, buttons: 0 };
-                            clickTarget.dispatchEvent(new PointerEvent('pointerup', { ...upOpts, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
-                            clickTarget.dispatchEvent(new MouseEvent('mouseup', upOpts));
-                            articleEl.click();
-                        } catch (e) {}
-
-                        bgDelay(() => {
-                            if (!isFinished && window.location.href === startUrl) {
-                                GM_setValue('octo_v14_hop_time', Date.now());
-                                const fallbackA = document.createElement('a');
-                                fallbackA.href = targetHref;
-                                fallbackA.referrerPolicy = 'unsafe-url';
-                                fallbackA.style.display = 'none';
-                                (document.body || document.documentElement).appendChild(fallbackA);
-                                fallbackA.click();
-                            }
-                            if (onDone) onDone();
-                        }, 1800);
-                    }, randomBetween(80, 130));
-                }, randomBetween(280, 480));
-            }, randomBetween(800, 1200));
+                    if (onDone) onDone();
+                }, 1800);
+            }, randomBetween(750, 1150));
         }
 
         const workerBlob = new Blob([`
@@ -811,7 +808,7 @@
 
                 if (upper.includes('CLICK BÀI VIẾT ĐỂ TIẾP TỤC')) {
                     isActionLocked = true;
-                    reportStepStatus('Đang tìm link dạng trang-nguon/*...');
+                    reportStepStatus('Đang tìm link bài viết trang-nguon/*...');
 
                     window.scrollTo({ top: document.body.scrollHeight * 0.4, behavior: 'smooth' });
                     window.dispatchEvent(new Event('scroll'));
@@ -819,13 +816,13 @@
                     bgDelay(() => {
                         const randomArticle = getRandomArticleLink();
                         if (randomArticle) {
-                            const slug = randomArticle.pathname.slice(0, 26);
-                            reportStepStatus(`Đang mở: ${slug}...`);
+                            const slug = randomArticle.pathname.slice(0, 28);
+                            reportStepStatus(`Đang mở bài: ${slug}...`);
                             humanNavigateToArticle(randomArticle, () => {
                                 bgDelay(() => { isActionLocked = false; }, 2200);
                             });
                         } else {
-                            reportStepStatus('Không thấy link dạng trang-nguon/*!');
+                            reportStepStatus('Không thấy bài viết hợp lệ dạng trang-nguon/*!');
                             bgDelay(() => { isActionLocked = false; }, 2000);
                         }
                     }, randomBetween(800, 1300));
