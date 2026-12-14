@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Octo All-in-One v16.7 (Finish Page Auto Link Goc + Close LHD + Unified UI)
+// @name         Octo All-in-One v16.8 (Auto Tab Bounce Anti-Stall + Auto Link Goc + OCR + Unified UI)
 // @namespace    http://tampermonkey.net/
-// @version      16.7
-// @description  Gộp 3 trong 1 chung 1 giao diện: Tự mở finishfinish/* lên tab chính, tự bấm Link Gốc & đóng linkhuongdan, quét OCR và chạy ngầm lấy mã
+// @version      16.8
+// @description  Gộp 3 trong 1: Tự mở finishfinish/* & bấm Link Gốc, tự quét link OCR, tự động chạy ngầm lấy mã + tự nhảy tab đánh thức khi khựng đếm ngược
 // @author       You
 // @match        *://*/*
 // @require      https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js
@@ -32,6 +32,7 @@
     const isInstructionSite = currentHost.includes('linkhuongdan');
     const isLink999Site = /(^|\.)link999\.(win|app)$/i.test(currentHost);
     const WORKER_TAB_NAME = 'OCTO_BG_WORKER_V14';
+    const MAIN_TAB_NAME = 'OCTO_LHD_MAIN_V16';
 
     // =========================================================================
     // PHẦN A: XỬ LÝ TẠI TRANG LINK999 (FINISHFINISH/* + LƯU LINK + LINK GỐC)
@@ -55,7 +56,6 @@
                 }, 150);
                 return;
             }
-            // Nếu đã là tab foreground -> tiếp tục chạy xuống dưới để tự bấm "Link gốc" & đóng linkhuongdan
             try { window.focus(); } catch (e) {}
         } else if (/^https?:\/\/(www\.)?link999\.(app|win)\/.+/i.test(currentUrl)) {
             GM_setValue('saved_link999', currentUrl);
@@ -140,7 +140,7 @@
     }
 
     if (isInstructionSite) {
-        if (window.name === WORKER_TAB_NAME) window.name = '';
+        window.name = MAIN_TAB_NAME;
 
         GM_setValue('octo_v14_running', false);
         GM_setValue(HEARTBEAT_KEY, Date.now());
@@ -179,6 +179,24 @@
             if (newVal && newVal > initCloseSignal) {
                 forceCloseInstructionTab();
             }
+        });
+
+        // Khi tab nhiệm vụ báo bị khựng -> nhảy sang tab nhiệm vụ để đánh thức, rồi tab đó tự nhảy về lại đây
+        GM_addValueChangeListener('octo_stall_bounce', function (name, oldVal, newVal) {
+            if (!newVal || !GM_getValue('octo_v14_running', false)) return;
+            window.name = MAIN_TAB_NAME;
+            try {
+                const workerWin = window.open('', WORKER_TAB_NAME);
+                if (workerWin) {
+                    try {
+                        if (workerWin.location && workerWin.location.href === 'about:blank') {
+                            workerWin.close();
+                            return;
+                        }
+                    } catch (crossOriginOk) {}
+                    workerWin.focus();
+                }
+            } catch (e) {}
         });
 
         setInterval(() => {
@@ -310,7 +328,7 @@
     }
 
     // =========================================================================
-    // PHẦN E: LUỒNG XỬ LÝ TẠI TRANG ĐÍCH (AUTO ACTIVE MOUSE + CLICK LINK /*)
+    // PHẦN E: LUỒNG XỬ LÝ TẠI TRANG ĐÍCH (AUTO TAB BOUNCE + CLICK LINK /*)
     // =========================================================================
     if (isWorkerTab) {
         reportStatus(`Đang xử lý tại (${currentHost})...`);
@@ -366,6 +384,8 @@
         let mouseAngle = 0;
         let lastCountdownText = '';
         let lastCountdownChangeAt = Date.now();
+        let isBouncingTab = false;
+        let bounceCooldownUntil = 0;
         const visitedPaths = new Set([window.location.pathname.replace(/\/+$/, '')]);
 
         function randomBetween(min, max) {
@@ -397,6 +417,34 @@
                 window.close();
             }
         });
+
+        // Nhảy sang tab nhiệm vụ để đánh thức bộ đếm rồi nhảy về lại linkhuongdan
+        function bounceToWorkerAndReturn(targetEl) {
+            if (isBouncingTab || Date.now() < bounceCooldownUntil) return;
+            isBouncingTab = true;
+            bounceCooldownUntil = Date.now() + 2800;
+
+            simulateAutoActiveMouse(targetEl, true);
+            GM_setValue('octo_stall_bounce', { time: Date.now() });
+            try { window.focus(); } catch (e) {}
+
+            bgDelay(() => {
+                try {
+                    const mainWin = window.open('', MAIN_TAB_NAME);
+                    if (mainWin) {
+                        try {
+                            if (mainWin.location && mainWin.location.href === 'about:blank') {
+                                mainWin.close();
+                                isBouncingTab = false;
+                                return;
+                            }
+                        } catch (crossOriginOk) {}
+                        mainWin.focus();
+                    }
+                } catch (e) {}
+                isBouncingTab = false;
+            }, 320);
+        }
 
         function simulateAutoActiveMouse(targetEl = null, forceWakeUp = false) {
             try {
@@ -633,7 +681,7 @@
         }
 
         const workerBlob = new Blob([`
-            setInterval(() => postMessage('tick'), 400);
+            setInterval(() => postMessage('tick'), 350);
             setInterval(() => postMessage('mouse_tick'), 800);
             self.onmessage = function(e) {
                 if (e.data && e.data.type === 'timeout') {
@@ -712,13 +760,14 @@
                     return;
                 }
 
+                // Đang đếm ngược: nếu đứng yên >= 1.5s thì nhảy sang tab này rồi nhảy về linkhuongdan
                 if (/\d+\s*(S|GIÂY)/i.test(upper) && !upper.includes('STEP')) {
                     if (text !== lastCountdownText) {
                         lastCountdownText = text;
                         lastCountdownChangeAt = Date.now();
-                    } else if (Date.now() - lastCountdownChangeAt > 3500) {
-                        simulateAutoActiveMouse(clickableBtn, true);
+                    } else if (Date.now() - lastCountdownChangeAt >= 1500) {
                         lastCountdownChangeAt = Date.now();
+                        bounceToWorkerAndReturn(clickableBtn);
                     }
                     reportStepStatus(`Web đang đếm ngược: "${text}"`);
                     continue;
@@ -1393,6 +1442,7 @@
                 try { activeBgTab.close(); } catch (e) {}
             }
 
+            window.name = MAIN_TAB_NAME;
             const cleanKeyword = initialHost.replace(/^www\./, '');
             const googleSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(cleanKeyword)}#octo_bg`;
 
