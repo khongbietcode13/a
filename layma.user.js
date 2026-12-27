@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         OCTO All-in-One (Layma Helper)
 // @namespace    http://tampermonkey.net/
-// @version      1.7.9
-// @description  OCR link bước 01 trên layma.net, bỏ mốc 70s (chỉ hiện giây thật của web), tự động kéo nút LẤY MÃ thật lên góc phải (chống mất nút), tự động copy mã gửi về layma & đóng tab, tự chuyển thẳng bài viết a/* tránh sitemap.
+// @version      1.8.0
+// @description  OCR link bước 01 trên layma.net, bắt giây thật của web (cả dạng "Vui lòng đợi 32" không có chữ giây), auto kéo nút LẤY MÃ lên góc phải, auto copy mã gửi về layma & đóng tab, tự chuyển thẳng bài viết a/* tránh sitemap.
 // @author       OCTO Helper
 // @match        *://*/*
 // @require      https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js
@@ -244,8 +244,18 @@
         return pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : '';
     }
 
-    function extractCountdownSeconds(text) {
-        const m = String(text || '').match(/\b(\d{1,3})\s*(?:giây|s\b)/i);
+    // Bắt cả "32 giây", "32s", "Vui lòng đợi 32", "Đợi 32...", "Chờ 32", "Wait 32"
+    function extractCountdownSeconds(text, allowBareNumber = false) {
+        const str = normalizeText(text);
+        if (!str) return null;
+
+        let m = str.match(/\b(\d{1,3})\s*(?:giây|s\b)/i);
+        if (!m) {
+            m = str.match(/(?:vui\s*lòng\s*đợi|đang\s*đợi|đợi|chờ|còn|wait)\D{0,12}(\d{1,3})\b/i);
+        }
+        if (!m && allowBareNumber) {
+            m = str.match(/^\s*(\d{1,3})\s*$/);
+        }
         if (!m) return null;
         const val = parseInt(m[1], 10);
         return Number.isFinite(val) && val <= 300 ? val : null;
@@ -678,6 +688,25 @@
             return { el, target };
         }
 
+        // Quét thêm nút/thẻ đang hiển thị đếm ngược dạng "Vui lòng đợi 32", "Chờ 32s"...
+        function findCountdownSecondsOnPage() {
+            if (pinnedBtn && pinnedBtn.isConnected) {
+                const s = extractCountdownSeconds(pinnedBtn.innerText || pinnedBtn.textContent, true);
+                if (s !== null) return s;
+            }
+            const els = queryAllDeep('button, a, span, div')
+                .filter(e => !e.closest('#octo-mission-bar') && e.children.length <= 3);
+            for (const el of els) {
+                if (!isVisibleElement(el)) continue;
+                const txt = normalizeText(el.innerText || el.textContent);
+                if (!txt || txt.length > 55) continue;
+                if (!/(?:vui\s*lòng\s*đợi|đang\s*đợi|đợi|chờ|giây|wait)/i.test(txt)) continue;
+                const s = extractCountdownSeconds(txt, false);
+                if (s !== null) return s;
+            }
+            return null;
+        }
+
         function fireGetCodeClickLocal() {
             const found = findGetCodeButton();
             if (!found) return false;
@@ -809,7 +838,6 @@
             if (IS_TOP) {
                 setBadge(`Tự copy ${code} & đóng...`, '#fb923c');
                 updateSecBadge(0);
-                // Hiện nút dự phòng nếu trình duyệt chặn window.close()
                 if (copyBtnEl) {
                     copyBtnEl.textContent = `📋 ${code} (Đóng)`;
                     copyBtnEl.style.display = 'inline-block';
@@ -961,12 +989,22 @@
             const msgText = normalizeText(msgEl?.innerText || msgEl?.textContent || '');
             const msgLower = msgText.toLowerCase();
 
-            // Đọc số giây thật đang đếm của web (từ #message hoặc từ nút đang ghim)
-            let siteSec = extractCountdownSeconds(msgText);
-            if (siteSec === null && pinnedBtn && pinnedBtn.isConnected) {
-                siteSec = extractCountdownSeconds(pinnedBtn.innerText || pinnedBtn.textContent);
-            }
+            // Đọc số giây thật của web (ưu tiên #message -> nút đã kéo -> quét nút "Vui lòng đợi XX" trên trang)
+            let siteSec = extractCountdownSeconds(msgText, false);
+            if (siteSec === null) siteSec = findCountdownSecondsOnPage();
             if (siteSec !== null) reportSiteSeconds(siteSec);
+
+            // Kiểm tra mã ở cả #message và nút đã kéo
+            const pinnedText = (pinnedBtn && pinnedBtn.isConnected) ? normalizeText(pinnedBtn.innerText || pinnedBtn.textContent) : '';
+            const codeMatch = (msgText + ' ' + pinnedText).match(/Mã\s*Code\s*:\s*([A-Za-z0-9]+)/i);
+            if (codeMatch && codeMatch[1]) {
+                const code = codeMatch[1].trim();
+                if (autoCopiedCode !== code) {
+                    autoCopiedCode = code;
+                    completeAndCloseWithCode(code);
+                }
+                return;
+            }
 
             // 0. Thấy thông báo nhấn bài viết bất kỳ -> chuyển thẳng URL a/*
             if (!liveSession.openedPostUrl && now - lastPostSignalAt > 4000 && hasRandomPostPrompt(msgLower)) {
@@ -976,8 +1014,12 @@
                 return;
             }
 
-            // 1. Chưa thấy #message -> tự bấm LẤY MÃ định kỳ
+            // 1. Chưa thấy #message
             if (!msgEl || !msgText) {
+                if (siteSec !== null) {
+                    setBadge(`Đang đếm ngược (${siteSec}s)...`, '#facc15');
+                    return;
+                }
                 if (now - lastGetCodeAt >= 2800) {
                     const hit = fireGetCodeClickLocal();
                     if (hit) {
@@ -990,18 +1032,7 @@
                 return;
             }
 
-            // 2. Có mã -> TỰ ĐỘNG COPY, GỬI VỀ LAYMA & ĐÓNG TAB NGAY
-            const codeMatch = msgText.match(/Mã\s*Code\s*:\s*([A-Za-z0-9]+)/i);
-            if (codeMatch && codeMatch[1]) {
-                const code = codeMatch[1].trim();
-                if (autoCopiedCode !== code) {
-                    autoCopiedCode = code;
-                    completeAndCloseWithCode(code);
-                }
-                return;
-            }
-
-            // 3. Xử lý #message
+            // 2. Xử lý #message
             if (msgLower.includes('chạm vào màn hình để lấy mã')) {
                 setBadge('Giả lập chạm màn hình...', '#facc15');
                 if (now - lastTapAt > 1800) { lastTapAt = now; dispatchTrustedLikeTap(); }
@@ -1021,7 +1052,7 @@
                 setBadge(msgText.slice(0, 36), '#4ade80');
             }
 
-            // 4. Thấy "Đã xác minh" -> bấm "Xác thực và lấy mã"
+            // 3. Thấy "Đã xác minh" -> bấm "Xác thực và lấy mã"
             const verifiedLabel = queryAllDeep('span.label').find(el => normalizeText(el.textContent) === 'Đã xác minh');
             if (verifiedLabel && !clickedVerifySubmit) {
                 const submitBtn = queryAllDeep('button').find(b =>
@@ -1037,7 +1068,7 @@
 
         ensureMissionBar();
         setBadge('Đang tìm & auto kéo nút LẤY MÃ...');
-        setInterval(runMissionTick, 700);
+        setInterval(runMissionTick, 500);
         runMissionTick();
     });
 })();
