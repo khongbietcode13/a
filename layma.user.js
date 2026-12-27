@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         OCTO All-in-One (Layma Helper)
 // @namespace    http://tampermonkey.net/
-// @version      1.8.0
-// @description  OCR link bước 01 trên layma.net, bắt giây thật của web (cả dạng "Vui lòng đợi 32" không có chữ giây), auto kéo nút LẤY MÃ lên góc phải, auto copy mã gửi về layma & đóng tab, tự chuyển thẳng bài viết a/* tránh sitemap.
+// @version      1.8.1
+// @description  OCR link bước 01 trên layma.net, bắt chuẩn giây trên nút "LẤY MÃ SAU XXs" / "Vui lòng đợi XX" (tránh đọc nhầm chữ bài viết), auto kéo nút LẤY MÃ lên góc phải, auto copy mã gửi về layma & đóng tab, tự chuyển thẳng bài viết a/* tránh sitemap.
 // @author       OCTO Helper
 // @match        *://*/*
 // @require      https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js
@@ -244,14 +244,17 @@
         return pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : '';
     }
 
-    // Bắt cả "32 giây", "32s", "Vui lòng đợi 32", "Đợi 32...", "Chờ 32", "Wait 32"
+    // Bắt chuẩn: "LẤY MÃ SAU 21s", "Lấy mã sau 21", "Vui lòng đợi 32", "32 giây", "32s"
     function extractCountdownSeconds(text, allowBareNumber = false) {
         const str = normalizeText(text);
         if (!str) return null;
 
-        let m = str.match(/\b(\d{1,3})\s*(?:giây|s\b)/i);
+        let m = str.match(/lấy\s*mã\s*sau\D{0,8}(\d{1,3})\s*(?:giây|s\b)?/i);
         if (!m) {
-            m = str.match(/(?:vui\s*lòng\s*đợi|đang\s*đợi|đợi|chờ|còn|wait)\D{0,12}(\d{1,3})\b/i);
+            m = str.match(/(?:vui\s*lòng\s*(?:đợi|chờ)|đang\s*đợi|đợi|chờ|còn|wait)\D{0,10}(\d{1,3})\s*(?:giây|s\b)?/i);
+        }
+        if (!m) {
+            m = str.match(/\b(\d{1,3})\s*(?:giây|s\b)/i);
         }
         if (!m && allowBareNumber) {
             m = str.match(/^\s*(\d{1,3})\s*$/);
@@ -328,7 +331,7 @@
 
     onReady(() => {
         // =====================================================================
-        // 1. GIAO DIỆN & LOGIC TRÊN LAYMA.NET/* (GỌN 2/3, ĐÃ BỎ MỐC 70s)
+        // 1. GIAO DIỆN & LOGIC TRÊN LAYMA.NET/* (GỌN 2/3)
         // =====================================================================
         if (IS_LAYMA && IS_TOP) {
             let openedTabRef = null, isMinimized = false, isScanning = false;
@@ -648,7 +651,7 @@
         }
 
         // =====================================================================
-        // 3. TRANG NHIỆM VỤ: HIỆN GIÂY THẬT + AUTO KÉO LẤY MÃ + AUTO COPY & ĐÓNG
+        // 3. TRANG NHIỆM VỤ: BẮT CHUẨN GIÂY NÚT LẤY MÃ SAU XXs + AUTO COPY & ĐÓNG
         // =====================================================================
         const session = GM_getValue(STORE_KEYS.SESSION, null);
         if (!session || !session.active) return;
@@ -672,7 +675,9 @@
                 .filter(e => {
                     if (!isVisibleElement(e)) return false;
                     const txt = normalizeText(e.textContent).toUpperCase();
-                    if (!(txt === 'LẤY MÃ' || (txt.includes('LẤY MÃ') && txt.length <= 16))) return false;
+                    // Không bấm nhầm nút đang đếm ngược kiểu "LẤY MÃ SAU 21S"
+                    if (/(?:SAU|ĐỢI|CHỜ)\s*\d+/i.test(txt) || /\d+\s*(?:S|GIÂY)/i.test(txt)) return false;
+                    if (!(txt === 'LẤY MÃ' || (txt.includes('LẤY MÃ') && txt.length <= 14))) return false;
                     const r = e.getBoundingClientRect();
                     return r.width >= 30 && r.width <= 420 && r.height >= 16 && r.height <= 120;
                 });
@@ -688,23 +693,41 @@
             return { el, target };
         }
 
-        // Quét thêm nút/thẻ đang hiển thị đếm ngược dạng "Vui lòng đợi 32", "Chờ 32s"...
+        // Bắt đúng giây từ nút "LẤY MÃ SAU 21s" / "Vui lòng đợi 32" — KHÔNG đọc nhầm văn bản bài viết
         function findCountdownSecondsOnPage() {
+            // 1. Ưu tiên nút đã kéo lên góc phải
             if (pinnedBtn && pinnedBtn.isConnected) {
                 const s = extractCountdownSeconds(pinnedBtn.innerText || pinnedBtn.textContent, true);
                 if (s !== null) return s;
             }
-            const els = queryAllDeep('button, a, span, div')
-                .filter(e => !e.closest('#octo-mission-bar') && e.children.length <= 3);
+
+            const els = queryAllDeep('button, a, div[role="button"], span, div')
+                .filter(e => !e.closest('#octo-mission-bar') && !e.closest('p, li, td, th, h1, h2, h3, h4, h5, h6') && e.children.length <= 3);
+
+            let fallbackSec = null;
+
             for (const el of els) {
                 if (!isVisibleElement(el)) continue;
+                const r = el.getBoundingClientRect();
+                if (r.width < 24 || r.width > 420 || r.height < 14 || r.height > 120) continue;
+
                 const txt = normalizeText(el.innerText || el.textContent);
-                if (!txt || txt.length > 55) continue;
-                if (!/(?:vui\s*lòng\s*đợi|đang\s*đợi|đợi|chờ|giây|wait)/i.test(txt)) continue;
-                const s = extractCountdownSeconds(txt, false);
-                if (s !== null) return s;
+                if (!txt || txt.length > 42) continue;
+
+                // Ưu tiên cao nhất: đúng mẫu "LẤY MÃ SAU 21s" hoặc "Vui lòng đợi 32"
+                if (/lấy\s*mã\s*sau\D{0,8}\d+/i.test(txt) || /vui\s*lòng\s*(?:đợi|chờ)\D{0,10}\d+/i.test(txt)) {
+                    const s = extractCountdownSeconds(txt, false);
+                    if (s !== null) return s;
+                }
+
+                // Dự phòng: chỉ lấy từ thẻ button / a / role="button" có chữ đợi/chờ/wait
+                const isBtnLike = el.matches('button, a, [role="button"]') || Boolean(el.closest('button, a, [role="button"]'));
+                if (fallbackSec === null && isBtnLike && /(?:đợi|chờ|wait|giây|\ds\b)/i.test(txt)) {
+                    const s = extractCountdownSeconds(txt, false);
+                    if (s !== null) fallbackSec = s;
+                }
             }
-            return null;
+            return fallbackSec;
         }
 
         function fireGetCodeClickLocal() {
@@ -989,9 +1012,9 @@
             const msgText = normalizeText(msgEl?.innerText || msgEl?.textContent || '');
             const msgLower = msgText.toLowerCase();
 
-            // Đọc số giây thật của web (ưu tiên #message -> nút đã kéo -> quét nút "Vui lòng đợi XX" trên trang)
-            let siteSec = extractCountdownSeconds(msgText, false);
-            if (siteSec === null) siteSec = findCountdownSecondsOnPage();
+            // Đọc đúng giây từ nút "LẤY MÃ SAU XXs" / "Vui lòng đợi XX" trước, rồi mới tới #message
+            let siteSec = findCountdownSecondsOnPage();
+            if (siteSec === null && msgText) siteSec = extractCountdownSeconds(msgText, false);
             if (siteSec !== null) reportSiteSeconds(siteSec);
 
             // Kiểm tra mã ở cả #message và nút đã kéo
@@ -1017,7 +1040,7 @@
             // 1. Chưa thấy #message
             if (!msgEl || !msgText) {
                 if (siteSec !== null) {
-                    setBadge(`Đang đếm ngược (${siteSec}s)...`, '#facc15');
+                    setBadge(`Lấy mã sau ${siteSec}s...`, '#facc15');
                     return;
                 }
                 if (now - lastGetCodeAt >= 2800) {
